@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13160f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stratego">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Stratego</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Libre+Caslon+Text:wght@700&family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: a war-room table. Field on the left, command panel on the right; stacks to one column under 920px. Single dark look by choice. */
+:root{
+  --bg:#13160f; --panel:#1c2016; --panel-2:#232819; --line:#363e2a; --fg:#e9e6d4; --muted:#a4a68d;
+  --brass:#d6a446; --brass-dim:rgba(214,164,70,.18); --danger:#e57560; --ok:#a3c96e;
+  --grass-a:#5d6b3e; --grass-b:#56643a; --water:#2c5a6e; --water-hi:#3f7890;
+  --c0:#b3261e; --c1:#1f4e9c; --t0:#fff; --t1:#fff;
+  --f-display:"Saira Stencil One", Impact, "Arial Black", sans-serif;
+  --f-body:"Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --f-label:"Libre Caslon Text", Georgia, "Times New Roman", serif;
+  --label:#efe5c8; --label-edge:#cdbb8e; --ink:#2a1d12;
+  --f-mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--f-body);font-size:16px;line-height:1.35;padding-inline:16px;padding-block:14px 32px}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+
+.top{max-width:1180px;margin-inline:auto;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.top h1{font-family:var(--f-display);font-weight:400;font-size:clamp(30px,5vw,46px);letter-spacing:.06em;margin:0;line-height:1;color:var(--brass)}
+.top .sub{font-family:var(--f-mono);font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+
+.app{max-width:1180px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+@media (max-width:920px){.app{grid-template-columns:minmax(0,1fr)}}
+
+.field{min-width:0;display:flex;flex-direction:column;gap:10px;align-items:center}
+.statusbar{width:100%;max-width:680px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:18px;font-weight:600;letter-spacing:.02em;min-height:30px}
+.statusbar .turn{display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
+.statusbar .meta{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-weight:400}
+
+.boardwrap{width:100%;max-width:680px;container-type:inline-size;position:relative}
+.board{display:grid;grid-template-columns:repeat(10,1fr);border:3px solid #2a3120;border-radius:6px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45);background:var(--grass-b)}
+.cell{position:relative;aspect-ratio:1;border:0;padding:0;margin:0;background:var(--grass-a);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.28);cursor:default}
+.cell.alt{background:var(--grass-b)}
+.cell.lake{background:var(--water);background-image:repeating-linear-gradient(160deg,transparent 0 9%,rgba(255,255,255,.08) 9% 12%);box-shadow:none}
+.cell.zone{background-image:linear-gradient(var(--brass-dim),var(--brass-dim))}
+.cell.click{cursor:pointer}
+.cell.lf{background-image:linear-gradient(rgba(255,255,255,.10),rgba(255,255,255,.10))}
+.cell.lt{box-shadow:inset 0 0 0 2px rgba(233,230,212,.55)}
+.cell.sel{box-shadow:inset 0 0 0 3px var(--brass)}
+.cell.tgt::after{content:"";position:absolute;inset:38%;border-radius:50%;background:rgba(233,230,212,.55);pointer-events:none}
+.cell.atk::after{content:"";position:absolute;inset:6%;border-radius:10%;border:3px solid var(--danger);pointer-events:none}
+.coord{position:absolute;z-index:1;font-family:var(--f-mono);font-size:max(8px,1.5cqi);color:rgba(233,230,212,.55);pointer-events:none;line-height:1}
+.coord.r{left:3%;top:3%}.coord.c{right:4%;bottom:3%}
+
+/* 1970s-style piece: plastic block in army colour with a cream paper label carrying the figure art */
+.piece{position:absolute;inset:6%;border-radius:8%;background:var(--pc);color:var(--pc);pointer-events:none;
+  box-shadow:inset 0 -.55cqi 0 rgba(0,0,0,.32),inset 0 .35cqi 0 rgba(255,255,255,.22),inset .3cqi 0 0 rgba(255,255,255,.08),0 .35cqi .6cqi rgba(0,0,0,.5)}
+.piece.o0{--pc:var(--c0);--pt:var(--t0)}
+.piece.o1{--pc:var(--c1);--pt:var(--t1)}
+.piece .lbl{position:absolute;inset:9% 9% 12%;background:var(--label);border-radius:4%;box-shadow:inset 0 0 0 .18cqi var(--label-edge);overflow:hidden;display:flex;flex-direction:column;align-items:center}
+.piece .lbl svg{flex:1;min-height:0;width:100%;margin-top:6%}
+.piece .rk{position:absolute;left:5%;top:2%;font-family:var(--f-label);font-weight:700;font-size:2.15cqi;line-height:1;color:var(--ink);z-index:1}
+.piece .nm{font-family:var(--f-label);font-weight:700;font-size:.92cqi;text-transform:uppercase;letter-spacing:.04em;color:var(--ink);line-height:1;padding-bottom:4%;white-space:nowrap}
+.piece.hid svg{position:absolute;inset:8%;width:84%;height:84%}
+.piece.known::after{content:"";position:absolute;top:-4%;right:-4%;width:20%;aspect-ratio:1;border-radius:50%;background:var(--brass);box-shadow:0 0 0 .2cqi var(--bg)}
+.piece.ghost{opacity:.6}
+@container (max-width:460px){.piece .nm{display:none}.piece .rk{font-size:2.6cqi}.piece .lbl{inset:8%}.piece .lbl svg{margin-top:12%}}
+
+.banner{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.banner div{pointer-events:auto;background:rgba(19,22,15,.92);border:1px solid var(--brass);padding:18px 26px;border-radius:6px;text-align:center;max-width:80%}
+.banner h2{font-family:var(--f-display);font-weight:400;font-size:clamp(26px,6cqi,44px);margin:0 0 4px;color:var(--brass);letter-spacing:.05em}
+.banner p{margin:0 0 12px;color:var(--fg)}
+
+.battle{width:100%;max-width:680px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;min-height:46px}
+.battle .lbl{font-family:var(--f-mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.battle .txt{font-size:17px;min-width:0}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 6px;border-radius:4px;font-family:var(--f-display);font-size:15px;background:var(--pc);color:var(--pt);vertical-align:middle}
+.chip.o0{--pc:var(--c0);--pt:var(--t0)}.chip.o1{--pc:var(--c1);--pt:var(--t1)}
+.chip.q{font-family:var(--f-body);font-weight:700}
+
+.panel{min-width:0;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-width:0}
+.card h3{margin:0 0 10px;font-family:var(--f-mono);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:6px 12px;font-weight:600;letter-spacing:.03em;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--brass);color:#1b1608;border-color:var(--brass)}
+.btn.primary:disabled{opacity:.4;cursor:not-allowed}
+.btn.warn{border-color:var(--danger);color:var(--danger)}
+
+.slots{display:flex;flex-direction:column;gap:6px}
+.slot{display:flex;align-items:center;gap:8px}
+.slot .sn{flex:1;min-width:0;font-size:15px}
+.slot .sn small{color:var(--muted);font-family:var(--f-mono);font-size:11px;margin-left:6px}
+.slot .btn{padding:3px 10px;font-size:14px}
+.slot .btn:disabled{opacity:.35;cursor:default}
+.tray{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tbtn{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:5px;border:1px solid var(--line);background:var(--panel-2);cursor:pointer}
+.tbtn .chip{width:34px;height:30px;font-size:17px}
+.tbtn .tn{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tbtn .cnt{position:absolute;top:3px;right:5px;font-family:var(--f-mono);font-size:11px;color:var(--fg)}
+.tbtn.on{border-color:var(--brass);box-shadow:inset 0 0 0 1px var(--brass)}
+.tbtn:disabled{opacity:.3;cursor:default}
+
+.settings{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
+.settings label{color:var(--muted);font-size:15px}
+.settings select{background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:4px 6px;width:100%}
+.settings input[type=color]{width:100%;height:30px;border:1px solid var(--line);border-radius:4px;background:var(--panel-2);padding:2px;cursor:pointer}
+.check{display:flex;gap:8px;align-items:flex-start;grid-column:1/-1;font-size:15px;cursor:pointer}
+.check input{margin-top:3px;accent-color:var(--brass)}
+.check small{display:block;color:var(--muted);font-size:13px}
+
+.roster{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.roster th,.roster td{padding:3px 4px;text-align:right;border-bottom:1px solid var(--line);font-size:15px}
+.roster th{font-family:var(--f-mono);font-weight:500;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.roster td:first-child,.roster th:first-child{text-align:left}
+.roster td.zero{color:var(--muted);opacity:.6}
+
+.log{font-family:var(--f-mono);font-size:12.5px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums}
+.log div{display:flex;gap:8px;white-space:nowrap}
+.log .n{color:var(--muted);min-width:28px;text-align:right}
+.log .hit{color:var(--brass)}
+
+details.rules summary{cursor:pointer;font-family:var(--f-mono);font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+details.rules ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:15px;max-width:65ch}
+.hint{color:var(--muted);font-size:15px;margin:0}
+@media (prefers-reduced-motion:no-preference){.piece{transition:transform .12s}.cell.click:hover .piece{transform:translateY(-1px)}}
+</style>
+<style>
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+.board,.tray,.btn{touch-action:manipulation}
+html{-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- shared parts; uniform = currentColor (army colour) -->
+    <g id="p-body">
+      <path d="M7 48 L9.5 31 Q11 23.5 20 22.5 Q29 23.5 30.5 31 L33 48 Z" fill="currentColor" stroke="#2a1d12" stroke-width=".9"/>
+      <path d="M16.6 23 L20 36 L23.4 23 Q20 24.4 16.6 23Z" fill="#fbf6e8" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M20 36 V48" stroke="#2a1d12" stroke-width=".6"/>
+      <circle cx="20" cy="39" r=".7" fill="#d9a72e"/><circle cx="20" cy="43" r=".7" fill="#d9a72e"/>
+    </g>
+    <g id="p-head">
+      <rect x="17.6" y="19.6" width="4.8" height="3.4" fill="#f0cfa6" stroke="#2a1d12" stroke-width=".5"/>
+      <ellipse cx="20" cy="15.6" rx="4.4" ry="5" fill="#f0cfa6" stroke="#2a1d12" stroke-width=".8"/>
+      <path d="M18.3 15.2h.01M21.7 15.2h.01" stroke="#2a1d12" stroke-width="1.1" stroke-linecap="round"/>
+      <path d="M18.8 18.3 Q20 18.9 21.2 18.3" stroke="#2a1d12" stroke-width=".5" fill="none"/>
+    </g>
+    <g id="p-epaul">
+      <ellipse cx="11.4" cy="25.6" rx="3.4" ry="1.7" fill="#d9a72e" stroke="#2a1d12" stroke-width=".5"/>
+      <ellipse cx="28.6" cy="25.6" rx="3.4" ry="1.7" fill="#d9a72e" stroke="#2a1d12" stroke-width=".5"/>
+      <path d="M8.6 27v2.4M10 27.2v2.4M11.4 27.3v2.4M12.8 27.2v2.4M14.2 27v2.4M25.8 27v2.4M27.2 27.2v2.4M28.6 27.3v2.4M30 27.2v2.4M31.4 27v2.4" stroke="#b8861c" stroke-width=".55"/>
+    </g>
+    <g id="p-bicorne">
+      <path d="M8.5 13.2 Q20 1.5 31.5 13.2 Q20 10 8.5 13.2Z" fill="#231a14" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M9.5 12.6 Q20 10.4 30.5 12.6" stroke="#d9a72e" stroke-width=".7" fill="none"/>
+      <circle cx="20" cy="9.3" r="1.6" fill="#fbf6e8" stroke="#b03a2e" stroke-width=".9"/>
+    </g>
+    <g id="p-shako">
+      <path d="M15.2 12.4 L15.8 4.6 H24.2 L24.8 12.4Z" fill="#231a14" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M14.4 12.2 H25.6 L24.4 14 H15.6Z" fill="#231a14"/>
+      <path d="M15.7 6 H24.3" stroke="#d9a72e" stroke-width=".8"/>
+      <path d="M18 9.6 L20 7.6 L22 9.6 L20 11.4Z" fill="#d9a72e"/>
+    </g>
+
+    <symbol id="f10" viewBox="0 0 40 48"><!-- Marshal: plumed bicorne, epaulettes, sash, baton -->
+      <use href="#p-body"/><use href="#p-epaul"/>
+      <path d="M11 30 L29 41" stroke="#b03a2e" stroke-width="2.4"/><path d="M11 30 L29 41" stroke="#d9a72e" stroke-width=".5"/>
+      <use href="#p-head"/><use href="#p-bicorne"/>
+      <path d="M20 8 Q15 1 22 .8 Q19 4 20 8Z" fill="#fbf6e8" stroke="#2a1d12" stroke-width=".4"/>
+      <path d="M30 34 L36.5 27.5" stroke="#1f3a7a" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M30 34 L36.5 27.5" stroke="#d9a72e" stroke-width="2.6" stroke-dasharray=".9 1.6"/>
+    </symbol>
+    <symbol id="f9" viewBox="0 0 40 48"><!-- General: bicorne, epaulettes, sword hilt -->
+      <use href="#p-body"/><use href="#p-epaul"/>
+      <path d="M12 46 L13 33" stroke="#7a7a7a" stroke-width="1.2"/><path d="M10.6 33.4 H15.4" stroke="#d9a72e" stroke-width="1.2"/>
+      <use href="#p-head"/><use href="#p-bicorne"/>
+      <path d="M20 7.8 Q17.6 3 20.6 1.6 Q19.6 4.6 20 7.8Z" fill="#b03a2e"/>
+    </symbol>
+    <symbol id="f8" viewBox="0 0 40 48"><!-- Colonel: tall plumed shako, epaulettes -->
+      <use href="#p-body"/><use href="#p-epaul"/>
+      <use href="#p-head"/><use href="#p-shako"/>
+      <path d="M20 4.8 Q17.5 -1 20 -1.5 Q22.5 -1 20 4.8Z" fill="#fbf6e8" stroke="#2a1d12" stroke-width=".4"/>
+      <path d="M28 46 L31 30 L33.2 30.6 L30 46Z" fill="#8a8f96" stroke="#2a1d12" stroke-width=".4"/>
+    </symbol>
+    <symbol id="f7" viewBox="0 0 40 48"><!-- Major: shako with pompon, single epaulette, drawn sword -->
+      <use href="#p-body"/>
+      <ellipse cx="28.6" cy="25.6" rx="3.4" ry="1.7" fill="#d9a72e" stroke="#2a1d12" stroke-width=".5"/>
+      <use href="#p-head"/><use href="#p-shako"/>
+      <circle cx="20" cy="3.6" r="1.8" fill="#b03a2e" stroke="#2a1d12" stroke-width=".4"/>
+      <path d="M9 34 L4 12" stroke="#9aa0a6" stroke-width="1.1"/><path d="M7.6 34.6 L10.6 33.6" stroke="#d9a72e" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="f6" viewBox="0 0 40 48"><!-- Captain: shako, sword raised -->
+      <use href="#p-body"/>
+      <path d="M8 25.6 h6.4 M25.6 25.6 h6.4" stroke="#d9a72e" stroke-width="1.6"/>
+      <use href="#p-head"/><use href="#p-shako"/>
+      <path d="M31.5 31 L36 6" stroke="#9aa0a6" stroke-width="1.1"/><path d="M30 30.4 L33.2 31.4" stroke="#d9a72e" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="f5" viewBox="0 0 40 48"><!-- Lieutenant: shako, sword at shoulder -->
+      <use href="#p-body"/>
+      <path d="M25.6 25.6 h6.4" stroke="#d9a72e" stroke-width="1.6"/>
+      <use href="#p-head"/><use href="#p-shako"/>
+      <path d="M12 40 L6.5 20" stroke="#9aa0a6" stroke-width="1.1"/>
+    </symbol>
+    <symbol id="f4" viewBox="0 0 40 48"><!-- Sergeant: busby, musket with bayonet, chevrons -->
+      <use href="#p-body"/>
+      <path d="M10.5 34 L13 32.4 L15.5 34 M10.5 36 L13 34.4 L15.5 36" stroke="#d9a72e" stroke-width=".8" fill="none"/>
+      <use href="#p-head"/>
+      <path d="M14.4 13.4 Q13.6 2.6 20 2.2 Q26.4 2.6 25.6 13.4Z" fill="#2e2117" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M16 5 Q20 3.2 24 5" stroke="#4a3626" stroke-width=".8" fill="none"/>
+      <path d="M31 48 L33.5 9" stroke="#6b4423" stroke-width="2"/><path d="M33.5 9 L34 1" stroke="#9aa0a6" stroke-width=".8"/>
+    </symbol>
+    <symbol id="f3" viewBox="0 0 40 48"><!-- Miner: work cap, pick over shoulder -->
+      <use href="#p-body"/>
+      <use href="#p-head"/>
+      <path d="M15 12.6 Q15.4 6.4 20 6.2 Q24.6 6.4 25 12.6Z" fill="#5a4630" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M14 12.4 H27 L26 13.8 H15Z" fill="#3c2e20"/>
+      <path d="M8 40 L31 14" stroke="#6b4423" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M25.5 10.5 Q31 11.5 35.5 17.5 Q30.6 14.6 27 15.8Z" fill="#8a8f96" stroke="#2a1d12" stroke-width=".5"/>
+    </symbol>
+    <symbol id="f2" viewBox="0 0 40 48"><!-- Scout: light cap, spyglass -->
+      <use href="#p-body"/>
+      <use href="#p-head"/>
+      <path d="M15 12.2 Q15.6 5.6 20 5.4 Q24.4 5.6 25 12.2Z" fill="#231a14" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M20 5.4 Q23 3.4 25.5 5.2" stroke="#2a8a3a" stroke-width="1.6" fill="none"/>
+      <path d="M22.6 14.2 L37 10.2 L37.6 13.2 L23.4 16.8Z" fill="#c9a24a" stroke="#2a1d12" stroke-width=".6"/>
+      <path d="M28 12.8 L28.6 15.4 M32.4 11.6 L33 14.2" stroke="#2a1d12" stroke-width=".5"/>
+      <path d="M28 30 L24 19" stroke="#f0cfa6" stroke-width="2.2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="f1" viewBox="0 0 40 48"><!-- Spy: wide-brimmed hat, cloak, dagger -->
+      <path d="M6 48 Q8 24 20 21.5 Q32 24 34 48Z" fill="#2b2622" stroke="#2a1d12" stroke-width=".8"/>
+      <path d="M20 21.5 Q25 30 23 48" stroke="currentColor" stroke-width="2" fill="none"/>
+      <use href="#p-head"/>
+      <path d="M12.6 21 Q20 25 27.4 21 L27 23.5 Q20 27 13 23.5Z" fill="#2b2622"/>
+      <ellipse cx="20" cy="12" rx="10.5" ry="2.4" fill="#2b2622" stroke="#2a1d12" stroke-width=".5"/>
+      <path d="M15 11.6 Q15.4 4.6 20 4.4 Q24.6 4.6 25 11.6Z" fill="#2b2622"/>
+      <path d="M15.2 9.6 H24.8" stroke="currentColor" stroke-width="1.1"/>
+      <path d="M31 38 L36.5 30" stroke="#c8ccd0" stroke-width="1.4" stroke-linecap="round"/><path d="M29.4 37 L32.2 39.6" stroke="#d9a72e" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="f11" viewBox="0 0 40 48"><!-- Bomb: shell with lit fuse and burst -->
+      <path d="M27 7 L29.5 1.5 L30.8 6.4 L35.6 3 L33.4 8.4 L39 9.2 L33.6 11.6 L36.4 15.6 L31 13.4 Z" fill="#e8b23a" stroke="#c0392b" stroke-width=".7"/>
+      <path d="M22.6 20 Q24 13 30 11" stroke="#6b4423" stroke-width="1.2" fill="none"/>
+      <rect x="18.2" y="17.4" width="7" height="4.4" rx=".8" transform="rotate(25 21.7 19.6)" fill="#3a3a3a" stroke="#1a1a1a" stroke-width=".5"/>
+      <circle cx="19" cy="32" r="12.5" fill="#1d1d1f" stroke="#000" stroke-width=".7"/>
+      <ellipse cx="14.8" cy="27.4" rx="3.6" ry="2.4" transform="rotate(-30 14.8 27.4)" fill="#fff" opacity=".35"/>
+      <path d="M8 34 Q19 39 30 34" stroke="currentColor" stroke-width="1.5" fill="none" opacity=".9"/>
+    </symbol>
+    <symbol id="f0" viewBox="0 0 40 48"><!-- Flag: regimental colour on a pike -->
+      <path d="M9 47 L9 4" stroke="#6b4423" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M9 2.4 L10.6 5 L9 6 L7.4 5Z" fill="#d9a72e"/>
+      <path d="M10 7 Q18 4 24 8 Q30 12 36 8 L36 27 Q30 31 24 27 Q18 23 10 26Z" fill="currentColor" stroke="#2a1d12" stroke-width=".8"/>
+      <path d="M10 7 Q18 4 24 8 Q30 12 36 8 M36 27 Q30 31 24 27 Q18 23 10 26" stroke="#d9a72e" stroke-width="1.1" fill="none"/>
+      <circle cx="23" cy="17" r="5" fill="none" stroke="#d9a72e" stroke-width="1.2"/>
+      <path d="M23 13.6 L24 16.2 L26.6 16.4 L24.6 18 L25.3 20.6 L23 19.2 L20.7 20.6 L21.4 18 L19.4 16.4 L22 16.2Z" fill="#d9a72e"/>
+      <path d="M9 26 Q5 32 8 38" stroke="#d9a72e" stroke-width=".8" fill="none"/>
+    </symbol>
+    <symbol id="back" viewBox="0 0 40 48"><!-- piece back: embossed laurel crest -->
+      <g fill="none" stroke-width="1.4" stroke-linecap="round">
+        <g stroke="rgba(0,0,0,.28)" transform="translate(.5 .6)">
+          <path d="M13 34 Q8 26 12 16 M27 34 Q32 26 28 16"/><path d="M12.6 30 l-3 -1 M11.4 25 l-3 -.4 M11.6 20 l-2.6 .6 M27.4 30 l3 -1 M28.6 25 l3 -.4 M28.4 20 l2.6 .6"/>
+          <path d="M20 17 L21.6 21.6 L26.4 21.8 L22.6 24.6 L24 29.2 L20 26.4 L16 29.2 L17.4 24.6 L13.6 21.8 L18.4 21.6Z"/>
+        </g>
+        <g stroke="rgba(255,255,255,.45)">
+          <path d="M13 34 Q8 26 12 16 M27 34 Q32 26 28 16"/><path d="M12.6 30 l-3 -1 M11.4 25 l-3 -.4 M11.6 20 l-2.6 .6 M27.4 30 l3 -1 M28.6 25 l3 -.4 M28.4 20 l2.6 .6"/>
+          <path d="M20 17 L21.6 21.6 L26.4 21.8 L22.6 24.6 L24 29.2 L20 26.4 L16 29.2 L17.4 24.6 L13.6 21.8 L18.4 21.6Z"/>
+        </g>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <h1>STRATEGO</h1>
+  <span class="sub" id="sub">Classic 10×10 · 40 pieces per side</span>
+</header>
+
+<main class="app">
+  <section class="field">
+    <div class="statusbar"><div class="turn" id="turn"></div><div class="meta" id="meta"></div></div>
+    <div class="boardwrap">
+      <div class="board" id="board" role="grid" aria-label="Game board"></div>
+      <div class="banner" id="banner" hidden></div>
+    </div>
+    <div class="battle" id="battle"></div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <div class="card" id="setupCard">
+      <h3>Deploy your army</h3>
+      <p class="hint" id="setupHint">Pick a piece, then click a square in the highlighted rows. Click a placed piece, then another square, to swap.</p>
+      <div class="tray" id="tray" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="bBalanced">Preset</button>
+        <button class="btn" id="bRandom">Randomize</button>
+        <button class="btn" id="bClear">Clear</button>
+        <button class="btn" id="bReturn" hidden>Return to tray</button>
+      </div>
+      <h3 style="margin-top:14px">Saved setups</h3>
+      <div class="slots" id="slots"></div>
+      <p class="hint" id="slotMsg" style="margin-top:6px;min-height:1.2em"></p>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="bStart">Start battle</button></div>
+    </div>
+
+    <div class="card" id="playCard" hidden>
+      <h3>Command</h3>
+      <div class="row"><button class="btn" id="bNew">New game</button></div>
+    </div>
+
+    <div class="card">
+      <h3>Settings</h3>
+      <div class="settings">
+        <label for="sDiff">Difficulty</label>
+        <select id="sDiff"><option value="0">Easy</option><option value="1">Medium</option><option value="2">Hard</option></select>
+        <label for="sC0">Your army</label><input type="color" id="sC0" value="#b3261e">
+        <label for="sC1">Enemy army</label><input type="color" id="sC1" value="#1f4e9c">
+        <label for="sFirst">First move</label>
+        <select id="sFirst"><option value="0">You</option><option value="1">Computer</option></select>
+        <label class="check"><input type="checkbox" id="sScout"><span>Scouts may move and attack in one turn<small>Classic rules: off</small></span></label>
+        <label class="check"><input type="checkbox" id="sSilent"><span>Winning piece stays hidden<small>Only the defeated piece is revealed. Classic rules: off</small></span></label>
+      </div>
+      <p class="hint" id="lockHint" style="margin-top:8px" hidden>Rule options and first move apply to the next game.</p>
+    </div>
+
+    <div class="card">
+      <h3>Pieces remaining</h3>
+      <table class="roster" id="roster"></table>
+    </div>
+
+    <div class="card">
+      <h3>Move log</h3>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="card">
+      <details class="rules">
+        <summary>Rules</summary>
+        <ul>
+          <li>Ranks run from 1 (Field Marshal, strongest) to 9 (Scout). The lower number wins an attack. Equal ranks remove both pieces.</li>
+          <li>The Spy defeats the Field Marshal only when the Spy attacks.</li>
+          <li>A Miner defuses a Bomb. Any other piece attacking a Bomb is removed.</li>
+          <li>Bombs and the Flag never move. Other pieces move one square orthogonally.</li>
+          <li>Scouts move any distance through empty squares in a straight line.</li>
+          <li>Pieces cannot enter the two lakes.</li>
+          <li>A piece may not shuttle between the same two squares more than 3 times in a row.</li>
+          <li>Capture the enemy Flag, or leave the enemy with no legal move, to win.</li>
+          <li>Optional: scouts may move and attack in one turn.</li>
+          <li>Optional: the winning piece stays hidden; only the defeated piece is revealed.</li>
+          <li>A gold dot on your piece means the enemy knows its rank.</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script>
+(() => {
+'use strict';
+const HUMAN = 0, AI = 1;
+const DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+const LAKES = new Set([42,43,46,47,52,53,56,57]);
+const ORDER = [10,9,8,7,6,5,4,3,2,1,11,0];
+const COUNT = {10:1,9:1,8:2,7:3,6:4,5:4,4:4,3:5,2:8,1:1,11:6,0:1};
+const NAME = {10:'Field Marshal',9:'General',8:'Colonel',7:'Major',6:'Captain',5:'Lieutenant',4:'Sergeant',3:'Miner',2:'Scout',1:'Spy',11:'Bomb',0:'Flag'};
+const VAL = {0:1000,1:110,2:22,3:45,4:32,5:48,6:68,7:95,8:160,9:270,10:400,11:30};
+const FLAGV = 5000, FLAG_GUESS = 300; // a guessed flag is valued low so the AI probes unmoved pieces with cheap ones
+// 1970s numbering: Field Marshal 1 ... Scout 9 (internal strength stays 10..2)
+const lab = r => r===11?'B':r===0?'F':r===1?'S':String(11-r);
+const sq = i => 'ABCDEFGHIJ'[i%10] + (10 - Math.floor(i/10));
+const rowOf = i => Math.floor(i/10), colOf = i => i%10;
+const $ = id => document.getElementById(id);
+
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function neighbors(i){ const r=rowOf(i), c=colOf(i), out=[]; for(const [dr,dc] of DIRS){const rr=r+dr, cc=c+dc; if(rr>=0&&rr<10&&cc>=0&&cc<10){const j=rr*10+cc; if(!LAKES.has(j)) out.push(j);}} return out; }
+
+/* ---------- settings ---------- */
+const DEFAULTS = {diff:1, c0:'#b3261e', c1:'#1f4e9c', first:0, scoutStrike:false, silent:false};
+function loadSettings(){ try{ const s=JSON.parse(localStorage.getItem('stratego.settings')||'{}'); return {...DEFAULTS, ...s}; }catch(e){ return {...DEFAULTS}; } }
+function loadSlots(){ try{ const a=JSON.parse(localStorage.getItem('stratego.setups')||'[]'); return [0,1,2].map(k=>a[k]||null); }catch(e){ return [null,null,null]; } }
+function saveSlots(a){ try{ localStorage.setItem('stratego.setups', JSON.stringify(a)); return true; }catch(e){ return false; } }
+function saveSettings(){ try{ localStorage.setItem('stratego.settings', JSON.stringify(S.settings)); }catch(e){} }
+
+/* ---------- state ---------- */
+let S;
+function freshState(settings){
+  return {
+    phase:'setup', board:Array(100).fill(null), turn:HUMAN, nextId:1,
+    hist:[[],[]], captured:[[],[]], log:[], last:null, sel:null,
+    trayPick:null, selCell:null, slotMsg:'', battle:null, result:null, moveNo:0,
+    settings: settings || loadSettings(),
+    rules: null, busy:false
+  };
+}
+function mk(o,r){ return {id:S.nextId++, o, r, rev:false, moved:false, scout:false, aggr:-1, wins:[]}; }
+
+/* ---------- setup ---------- */
+function setupCells(o){ const a=[]; for(let i=0;i<100;i++){const r=rowOf(i); if(o===HUMAN ? r>=6 : r<=3) a.push(i);} return a; }
+function depth(o,i){ const r=rowOf(i); return o===HUMAN ? 9-r : r; }
+function allRanks(){ const a=[]; for(const r of ORDER) for(let k=0;k<COUNT[r];k++) a.push(r); return a; }
+function randomLayout(o){ const cells=shuffle(setupCells(o)), ranks=allRanks(), m={}; cells.forEach((c,k)=>m[c]=ranks[k]); return m; }
+function balancedLayout(o){
+  const cells=setupCells(o), m={}, free=new Set(cells);
+  const back=cells.filter(i=>depth(o,i)===0);
+  const fc=back[Math.floor(Math.random()*back.length)];
+  m[fc]=0; free.delete(fc);
+  let bombs=6;
+  for(const j of neighbors(fc)) if(free.has(j)){ m[j]=11; free.delete(j); bombs--; }
+  const bcand=shuffle([...free].filter(i=>depth(o,i)>=1 && depth(o,i)<=2 || (depth(o,i)===0 && Math.random()<.4)));
+  for(const j of bcand){ if(bombs<=0) break; const adjB=neighbors(j).filter(k=>m[k]===11).length; if(adjB>1) continue; m[j]=11; free.delete(j); bombs--; }
+  for(const j of shuffle([...free])){ if(bombs<=0) break; if(depth(o,j)<3){ m[j]=11; free.delete(j); bombs--; } }
+  const rest=[]; for(const r of [10,9,8,7,6,5,4,3,2,1]) for(let k=0;k<COUNT[r];k++) rest.push(r);
+  const pref={2:2.8,10:2.0,9:1.9,8:2.1,7:1.8,6:1.7,5:1.6,4:1.4,1:1.6,3:0.5};
+  shuffle(rest);
+  for(const r of rest){ let best=null, bs=1e9; for(const j of free){ const s=Math.abs(depth(o,j)-pref[r])+Math.random()*1.7; if(s<bs){bs=s;best=j;} } m[best]=r; free.delete(best); }
+  return m;
+}
+function applyLayout(o, m){
+  for(const i of setupCells(o)) S.board[i]=null;
+  for(const k in m) S.board[+k]=mk(o, m[k]);
+}
+function trayCounts(){ const c={...COUNT}; for(const i of setupCells(HUMAN)){ const p=S.board[i]; if(p) c[p.r]--; } return c; }
+function placedCount(){ return setupCells(HUMAN).filter(i=>S.board[i]).length; }
+
+/* ---------- rules engine ---------- */
+function fight(a,d){ if(d===0) return 'att'; if(d===11) return a===3?'att':'def'; if(a===1&&d===10) return 'att'; return a>d?'att':a<d?'def':'both'; }
+function movesFor(b,i,scoutStrike){
+  const p=b[i]; if(!p||p.r===0||p.r===11) return [];
+  const out=[], r=rowOf(i), c=colOf(i);
+  for(const [dr,dc] of DIRS){
+    let rr=r+dr, cc=c+dc, dist=1;
+    while(rr>=0&&rr<10&&cc>=0&&cc<10){
+      const j=rr*10+cc; if(LAKES.has(j)) break;
+      const q=b[j];
+      if(q){ if(q.o!==p.o && (dist===1 || scoutStrike)) out.push(j); break; }
+      out.push(j);
+      if(p.r!==2) break;
+      rr+=dr; cc+=dc; dist++;
+    }
+  }
+  return out;
+}
+function blocked(h,id,from,to){
+  if(h.length<3) return false;
+  const a=h[h.length-3], b=h[h.length-2], c=h[h.length-1];
+  return a.id===id&&b.id===id&&c.id===id && c.from===to&&c.to===from && b.from===from&&b.to===to && a.from===to&&a.to===from;
+}
+function allLegal(b,side,hist,rules){
+  const out=[];
+  for(let i=0;i<100;i++){ const p=b[i]; if(!p||p.o!==side) continue;
+    for(const j of movesFor(b,i,rules.scoutStrike)) if(!blocked(hist[side],p.id,i,j)) out.push([i,j]); }
+  return out;
+}
+function distance(a,b){ return rowOf(a)===rowOf(b) ? Math.abs(colOf(a)-colOf(b)) : Math.abs(rowOf(a)-rowOf(b)); }
+
+function doMove(st,from,to){
+  const b=st.board, p=b[from], q=b[to], dist=distance(from,to);
+  const ev={from,to,side:p.o,dist,type:q?'attack':'move',att:{...p}};
+  p.moved=true; if(dist>1) p.scout=true;
+  const h=st.hist[p.o]; h.push({id:p.id,from,to}); if(h.length>8) h.shift();
+  if(!q){ b[to]=p; b[from]=null; }
+  else {
+    ev.def={...q};
+    const res=fight(p.r,q.r); ev.res=res;
+    const silent=st.rules.silent;
+    if(res==='att'){
+      q.rev=true; if(!silent) p.rev=true; else p.wins.push({r:q.r,asAtt:true});
+      st.captured[q.o].push(q.r); b[to]=p; b[from]=null; if(q.r===0) ev.flag=true;
+    } else if(res==='def'){
+      p.rev=true; if(!silent) q.rev=true; else q.wins.push({r:p.r,asAtt:false});
+      st.captured[p.o].push(p.r); b[from]=null;
+    } else {
+      p.rev=true; q.rev=true; st.captured[p.o].push(p.r); st.captured[q.o].push(q.r); b[from]=null; b[to]=null;
+    }
+    ev.attShown=p.rev; ev.defShown=q.rev;
+  }
+  if(p.o===HUMAN && b[to]===p && !p.rev){
+    for(const j of neighbors(to)){ const e=b[j]; if(e&&e.o===AI&&e.rev&&e.r!==11&&e.r!==0) p.aggr=Math.max(p.aggr,e.r); }
+  }
+  return ev;
+}
+function checkEnd(st,ev){
+  if(ev.flag) return {winner:ev.side, why:'flag'};
+  const next=1-ev.side;
+  if(allLegal(st.board,next,st.hist,st.rules).length) return null;
+  if(!allLegal(st.board,ev.side,st.hist,st.rules).length) return {winner:-1, why:'none'};
+  return {winner:ev.side, why:'stuck'};
+}
+
+/* ---------- AI: knowledge ---------- */
+function poolFor(b,owner){ const pool={}; for(const r of ORDER) pool[r]=0; let n=0, um=0;
+  for(const p of b) if(p&&p.o===owner&&!p.rev){ pool[p.r]++; n++; if(!p.moved) um++; }
+  Object.defineProperty(pool,'_bf',{value: um? n/um : 1, enumerable:false}); // bombs and flag can only be among unmoved pieces
+  return pool; }
+function consistent(p,r){
+  if(p.moved&&(r===0||r===11)) return false;
+  if(p.scout&&r!==2) return false;
+  for(const w of p.wins){ if(w.asAtt ? fight(r,w.r)!=='att' : fight(w.r,r)!=='def') return false; }
+  return true;
+}
+function distOf(p,pool,useAggr){
+  const w={}; let t=0;
+  for(const r of ORDER){ let x=pool[r]; if(!x||!consistent(p,r)) continue;
+    if(!p.moved&&(r===11||r===0)) x*=(pool._bf||1);
+    if(useAggr&&p.aggr>=0&&r>p.aggr&&r!==11&&r!==0) x*=3;
+    w[r]=x; t+=x; }
+  if(!t){ for(const r of ORDER) if(pool[r]){ w[r]=pool[r]; t+=pool[r]; } }
+  for(const r in w) w[r]/=t;
+  return w;
+}
+function outcomeVal(ar,dr,guess){ const res=fight(ar,dr), gain=dr===0?(guess?FLAG_GUESS:FLAGV):VAL[dr]; return res==='att'?gain:res==='def'?-VAL[ar]:gain-VAL[ar]; }
+function attackEV(att,def,pool,useAggr){
+  if(def.rev) return outcomeVal(att.r,def.r);
+  const d=distOf(def,pool,useAggr); let s=0; for(const r in d) s+=d[r]*outcomeVal(att.r,+r,true); return s;
+}
+// expected loss for AI piece p standing on j, from adjacent (and, with scout strike, distant) enemies
+function danger(b,p,j,pool,useAggr,scoutStrike){
+  let worst=0;
+  const threat=(e,adj)=>{
+    let pl=0;
+    if(e.rev){ if(e.r===0||e.r===11) return; if(!adj&&e.r!==2) return; pl = fight(e.r,p.r)!=='def' ? 1 : 0; }
+    else { const d=distOf(e,pool,useAggr); for(const r in d){ const rr=+r; if(rr===0||rr===11) continue; if(!adj&&rr!==2) continue; if(fight(rr,p.r)!=='def') pl+=d[r]; } }
+    worst=Math.max(worst, pl*VAL[p.r]*(p.rev?1:0.6));
+  };
+  for(const k of neighbors(j)){ const e=b[k]; if(e&&e.o!==p.o) threat(e,true); }
+  if(scoutStrike){
+    const r=rowOf(j), c=colOf(j);
+    for(const [dr,dc] of DIRS){ let rr=r+dr*2, cc=c+dc*2; if(!(r+dr>=0&&r+dr<10&&c+dc>=0&&c+dc<10)) continue; const first=(r+dr)*10+(c+dc); if(b[first]||LAKES.has(first)) continue;
+      while(rr>=0&&rr<10&&cc>=0&&cc<10){ const k=rr*10+cc; if(LAKES.has(k)) break; const e=b[k]; if(e){ if(e.o!==p.o) threat(e,false); break; } rr+=dr; cc+=dc; } }
+  }
+  return worst;
+}
+function manhattan(a,b){ return Math.abs(rowOf(a)-rowOf(b))+Math.abs(colOf(a)-colOf(b)); }
+
+function aiFlag(b){ for(let i=0;i<100;i++){ const p=b[i]; if(p&&p.o===AI&&p.r===0) return i; } return -1; }
+function positional(st,m,useAggr){
+  const b=st.board, [f,t]=m, p=b[f], q=b[t];
+  let s=0;
+  // flag defense: punish intruders near our flag, and move strong pieces toward them
+  const fl=aiFlag(b);
+  if(fl>=0){
+    if(q && manhattan(t,fl)<=2) s+=160;
+    if(!q && p.r>=5){ const intr=[]; for(let k=0;k<100;k++){ const e=b[k]; if(e&&e.o===HUMAN&&manhattan(k,fl)<=3) intr.push(k); }
+      if(intr.length){ const dB=Math.min(...intr.map(k=>manhattan(f,k))), dA=Math.min(...intr.map(k=>manhattan(t,k))); s+=(dB-dA)*12; } }
+  }
+  if(!q){
+    s += (rowOf(t)-rowOf(f)) * (p.r===2?0.5:0.9);
+    if(!p.moved && p.r>=8) s-=2;
+    // hunt: strong pieces close on enemies they are known to beat; miners close on known bombs
+    let targets=[];
+    for(let k=0;k<100;k++){ const e=b[k]; if(!e||e.o!==HUMAN) continue;
+      if(e.rev){ if(e.r===11 ? p.r===3 : (e.r!==0 && fight(p.r,e.r)==='att' && p.r>=4)) targets.push(k); }
+      else if(p.r>=9 && e.moved) targets.push(k); }
+    if(targets.length){ const dB=Math.min(...targets.map(k=>manhattan(f,k))), dA=Math.min(...targets.map(k=>manhattan(t,k))); s+=(dB-dA)*(p.r===3?3:4); }
+  } else if(!p.rev && p.r>=6) s -= 0.12*VAL[p.r];
+  const h=st.hist[AI], last=h[h.length-1];
+  if(last&&last.id===p.id&&last.from===t&&last.to===f) s-=5;
+  return s;
+}
+function scoreMedium(st,m,useAggr){
+  const b=st.board, [f,t]=m, p=b[f], q=b[t], pool=poolFor(b,HUMAN), ss=st.rules.scoutStrike;
+  let s=positional(st,m,useAggr);
+  if(q) s+=attackEV(p,q,pool,useAggr);
+  else {
+    const dOld=danger(b,p,f,pool,useAggr,ss);
+    b[t]=p; b[f]=null; const dNew=danger(b,p,t,pool,useAggr,ss); b[f]=p; b[t]=null;
+    s += dOld*0.8 - dNew;
+  }
+  return s;
+}
+
+/* ---------- AI: Hard search (sampled hidden ranks, AI move then human reply) ---------- */
+function cloneBoard(b){ return b.map(p=>p?{...p, wins:p.wins.slice()}:null); }
+function determinize(b){
+  const nb=cloneBoard(b), pool=poolFor(b,HUMAN), bag=[];
+  for(const r of ORDER) for(let k=0;k<pool[r];k++) bag.push(r);
+  const hidden=nb.filter(p=>p&&p.o===HUMAN&&!p.rev);
+  hidden.sort((x,y)=>(y.scout-x.scout)||(y.wins.length-x.wins.length)||(y.moved-x.moved));
+  for(let tries=0;tries<25;tries++){
+    const bg=shuffle(bag.slice()); let ok=true;
+    for(const p of hidden){
+      const c=[]; for(let k=0;k<bg.length;k++) if(consistent(p,bg[k])) c.push(k);
+      if(!c.length){ ok=false; break; }
+      let idx=-1;
+      if(p.aggr>=0){ const strong=c.filter(k=>bg[k]>p.aggr&&bg[k]!==11); if(strong.length&&Math.random()<.75) idx=strong[Math.floor(Math.random()*strong.length)]; }
+      if(idx<0) idx=c[Math.floor(Math.random()*c.length)];
+      p.r=bg[idx]; bg.splice(idx,1);
+    }
+    if(ok) return nb;
+  }
+  return null;
+}
+function simResolve(b,f,t){ // returns AI-perspective material delta and mutates b
+  const p=b[f], q=b[t], sgn=p.o===AI?1:-1;
+  if(!q){ b[t]=p; b[f]=null; return 0; }
+  const res=fight(p.r,q.r), pv=VAL[p.r], qv=q.r===0?((q.o===AI||q.rev)?FLAGV:FLAG_GUESS):VAL[q.r];
+  let d;
+  if(res==='att'){ b[t]=p; b[f]=null; d=qv; p.rev=true; }
+  else if(res==='def'){ b[f]=null; d=-pv; q.rev=true; }
+  else { b[f]=null; b[t]=null; d=qv-pv; }
+  return sgn*d;
+}
+function humanBestReply(b,ss){
+  const pool=poolFor(b,AI); let best=0, bm=null;
+  for(let i=0;i<100;i++){ const p=b[i]; if(!p||p.o!==HUMAN) continue;
+    for(const j of movesFor(b,i,ss)){ const q=b[j]; if(!q) continue; const ev=attackEV(p,q,pool,false); if(ev>best){best=ev; bm=[i,j];} } }
+  if(!bm) return 0;
+  return simResolve(b,bm[0],bm[1]);
+}
+function scoreHard(st,moves){
+  const SAMPLES=12, ss=st.rules.scoutStrike, pool=poolFor(st.board,HUMAN);
+  const boards=[]; for(let k=0;k<SAMPLES;k++){ const d=determinize(st.board); if(d) boards.push(d); }
+  if(!boards.length) return moves.map(m=>scoreMedium(st,m,true));
+  return moves.map(m=>{
+    let tot=0;
+    for(const base of boards){
+      const b=cloneBoard(base);
+      simResolve(b,m[0],m[1]);
+      tot+=humanBestReply(b,ss);
+    }
+    // own attack scored analytically (low variance); samples only drive the predicted reply
+    const q=st.board[m[1]], own = q ? attackEV(st.board[m[0]],q,pool,true) : 0;
+    return own + tot/boards.length + positional(st,m,true);
+  });
+}
+function chooseAI(st){
+  const moves=allLegal(st.board,AI,st.hist,st.rules);
+  if(!moves.length) return null;
+  const d=st.settings.diff;
+  let scores;
+  if(d===2) scores=scoreHard(st,moves).map(s=>s+Math.random()*2);
+  else if(d===1) scores=moves.map(m=>scoreMedium(st,m,false)+Math.random()*4);
+  else scores=moves.map(m=>scoreMedium(st,m,false)*0.4+Math.random()*90);
+  let bi=0; for(let k=1;k<scores.length;k++) if(scores[k]>scores[bi]) bi=k;
+  return moves[bi];
+}
+
+/* ---------- colors ---------- */
+function textOn(hex){ const n=parseInt(hex.slice(1),16), r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  const L=[r,g,b].map(v=>{v/=255; return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4);}); const lum=.2126*L[0]+.7152*L[1]+.0722*L[2];
+  return lum>.36?'#14120c':'#ffffff'; }
+function applyColors(){ const st=document.documentElement.style, s=S.settings;
+  st.setProperty('--c0',s.c0); st.setProperty('--c1',s.c1); st.setProperty('--t0',textOn(s.c0)); st.setProperty('--t1',textOn(s.c1)); }
+
+/* ---------- flow ---------- */
+function newGame(){
+  const keep=S?S.settings:null; S=freshState(keep); applyColors(); render();
+}
+function startBattle(){
+  if(placedCount()<40) return;
+  applyLayout(AI, balancedLayout(AI));
+  S.rules={scoutStrike:!!S.settings.scoutStrike, silent:!!S.settings.silent};
+  S.phase='play'; S.turn=S.settings.first; S.selCell=null; S.trayPick=null;
+  render();
+  if(S.turn===AI) schedule(500);
+}
+function schedule(ms){ S.busy=true; setTimeout(()=>{ S.busy=false; aiTurn(); }, ms); }
+function aiTurn(){
+  if(S.phase!=='play'||S.turn!==AI) return;
+  const m=chooseAI(S); if(!m){ return; }
+  play(m);
+}
+function play(m){
+  const ev=doMove(S,m[0],m[1]); S.moveNo++;
+  S.last={from:m[0],to:m[1]}; S.sel=null;
+  logEvent(ev); if(ev.type==='attack') S.battle=ev;
+  const end=checkEnd(S,ev);
+  if(end){ S.phase='over'; S.result=end; }
+  else S.turn=1-S.turn;
+  render();
+  if(S.phase==='play'&&S.turn===AI) schedule(ev.type==='attack'?900:420);
+}
+
+/* ---------- text ---------- */
+function pieceName(p,shown){ return shown ? `${NAME[p.r]} (${lab(p.r)})` : 'unknown piece'; }
+function chip(o,r,shown){ return shown ? `<span class="chip o${o}">${lab(r)}</span>` : `<span class="chip o${o} q">?</span>`; }
+function battleText(ev){
+  const you=ev.side===HUMAN, a=ev.att, d=ev.def;
+  // human always sees own pieces; enemy pieces only if revealed
+  const aShown = a.o===HUMAN || ev.attShown, dShown = d.o===HUMAN || ev.defShown;
+  const A=(you?'Your ':'Enemy ')+pieceName(a,aShown), D=(you?'enemy ':'your ')+pieceName(d,dShown);
+  let out;
+  if(ev.res==='att') out = d.r===0 ? `${A} captured the flag.` : `${A} defeated ${D}.`;
+  else if(ev.res==='def') out = d.r===11 && dShown ? `${A} hit ${D} and was destroyed.` : `${A} attacked ${D} and lost.`;
+  else out = `${A} and ${D} destroyed each other.`;
+  return {html:`${chip(a.o,a.r,aShown)} <span style="color:var(--muted)">vs</span> ${chip(d.o,d.r,dShown)}`, txt:out};
+}
+function logEvent(ev){
+  const who=ev.side===HUMAN?'You  ':'Enemy';
+  let s=`${who} ${sq(ev.from)}${ev.type==='attack'?'×':'–'}${sq(ev.to)}`, hit=false;
+  if(ev.type==='attack'){ hit=true; const a=ev.att,d=ev.def;
+    const aS=a.o===HUMAN||ev.attShown, dS=d.o===HUMAN||ev.defShown;
+    s+=`  ${aS?lab(a.r):'?'} v ${dS?lab(d.r):'?'}  ${ev.res==='att'?'attacker wins':ev.res==='def'?'defender wins':'both lost'}`; }
+  S.log.push({n:S.moveNo, s, hit});
+}
+
+/* ---------- render ---------- */
+function legalTargets(i){ return allLegal(S.board,HUMAN,S.hist,S.rules).filter(m=>m[0]===i).map(m=>m[1]); }
+function render(){
+  const b=S.board, setup=S.phase==='setup', over=S.phase==='over';
+  const targets = (!setup && S.sel!=null) ? new Set(legalTargets(S.sel)) : new Set();
+  let html='';
+  for(let i=0;i<100;i++){
+    const r=rowOf(i), c=colOf(i), lake=LAKES.has(i), p=b[i];
+    const cls=['cell']; if((r+c)%2) cls.push('alt'); if(lake) cls.push('lake');
+    let click=false;
+    if(setup && r>=6){ cls.push('zone'); click=true; }
+    if(!setup && !over && S.turn===HUMAN){ if(p&&p.o===HUMAN) click=true; if(targets.has(i)) click=true; }
+    if(click) cls.push('click');
+    if(S.last&&!setup){ if(S.last.from===i) cls.push('lf'); if(S.last.to===i) cls.push('lt'); }
+    if((setup&&S.selCell===i)||(!setup&&S.sel===i)) cls.push('sel');
+    if(targets.has(i)) cls.push(p?'atk':'tgt');
+    let inner='';
+    if(c===0) inner+=`<span class="coord r">${10-r}</span>`;
+    if(r===9) inner+=`<span class="coord c">${'ABCDEFGHIJ'[c]}</span>`;
+    let aria=sq(i);
+    if(p){
+      const show = p.o===HUMAN || p.rev || over;
+      const pc=['piece','o'+p.o];
+      if(!show) pc.push('hid');
+      if(p.o===HUMAN && p.rev && !setup) pc.push('known');
+      if(p.o===AI && over && !p.rev) pc.push('ghost');
+      inner+= show ? `<div class="${pc.join(' ')}"><div class="lbl"><span class="rk">${lab(p.r)}</span><svg viewBox="3 -1 34 45" aria-hidden="true"><use href="#f${p.r}"/></svg><span class="nm">${p.r===10?'F. Marshal':NAME[p.r]}</span></div></div>` : `<div class="${pc.join(' ')}"><svg viewBox="0 0 40 48" aria-hidden="true"><use href="#back"/></svg></div>`;
+      aria += show ? `, ${p.o===HUMAN?'your':'enemy'} ${NAME[p.r]}` : ', enemy piece';
+    } else if(lake) aria+=', lake';
+    html+=`<button class="${cls.join(' ')}" data-i="${i}" aria-label="${aria}" ${click?'':'tabindex="-1"'}>${inner}</button>`;
+  }
+  $('board').innerHTML=html;
+
+  // status
+  const youDot=`<span class="dot" style="background:var(--c0)"></span>`, aiDot=`<span class="dot" style="background:var(--c1)"></span>`;
+  if(setup){ $('turn').innerHTML=`${youDot} Deploy your army`; $('meta').textContent=`${placedCount()}/40 placed`; }
+  else if(over){ $('turn').innerHTML = S.result.winner===HUMAN?`${youDot} Victory`:S.result.winner===AI?`${aiDot} Defeat`:'Draw'; $('meta').textContent=`Move ${S.moveNo}`; }
+  else { $('turn').innerHTML = S.turn===HUMAN?`${youDot} Your move`:`${aiDot} Enemy is moving`; $('meta').textContent=`Move ${S.moveNo+1} · ${['Easy','Medium','Hard'][S.settings.diff]}`; }
+
+  // banner
+  const bn=$('banner');
+  if(over){
+    const r=S.result; let h,t;
+    if(r.winner===-1){ h='DRAW'; t='Neither side has a legal move.'; }
+    else if(r.winner===HUMAN){ h='VICTORY'; t= r.why==='flag'?'You captured the enemy flag.':'The enemy has no legal move.'; }
+    else { h='DEFEAT'; t= r.why==='flag'?'The enemy captured your flag.':'You have no legal move.'; }
+    bn.innerHTML=`<div><h2>${h}</h2><p>${t}</p><button class="btn primary" id="bAgain">New game</button></div>`; bn.hidden=false;
+    $('bAgain').onclick=newGame;
+  } else bn.hidden=true;
+
+  // battle
+  if(setup){ $('battle').innerHTML=`<span class="lbl">Battle report</span><span class="txt" style="color:var(--muted)">No contact yet.</span>`; }
+  else if(S.battle){ const bt=battleText(S.battle); $('battle').innerHTML=`<span class="lbl">Last battle · ${sq(S.battle.to)}</span>${bt.html}<span class="txt">${bt.txt}</span>`; }
+  else $('battle').innerHTML=`<span class="lbl">Battle report</span><span class="txt" style="color:var(--muted)">No contact yet.</span>`;
+
+  // panel
+  $('setupCard').hidden=!setup; $('playCard').hidden=setup;
+  if(setup){
+    const tc=trayCounts();
+    $('tray').innerHTML=ORDER.map(r=>`<button class="tbtn${S.trayPick===r?' on':''}" data-r="${r}" ${tc[r]?'':'disabled'} aria-label="${NAME[r]}, ${tc[r]} left"><span class="cnt">${tc[r]}</span><span class="chip o0">${lab(r)}</span><span class="tn">${NAME[r]}</span></button>`).join('');
+    $('bStart').disabled=placedCount()<40;
+    $('bReturn').hidden=S.selCell==null||!S.board[S.selCell];
+    const slots=loadSlots();
+    $('slots').innerHTML=slots.map((sv,k)=>{ const when=sv?new Date(sv.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+new Date(sv.at).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'';
+      return `<div class="slot"><span class="sn">Slot ${k+1}${sv?`<small>${when}</small>`:'<small>empty</small>'}</span><button class="btn" data-act="save" data-k="${k}">Save</button><button class="btn" data-act="load" data-k="${k}" ${sv?'':'disabled'}>Load</button></div>`; }).join('');
+    $('slotMsg').textContent=S.slotMsg||'';
+  }
+  $('sFirst').disabled=!setup; $('sScout').disabled=!setup; $('sSilent').disabled=!setup;
+  $('lockHint').hidden=setup;
+  if(!setup){ $('sScout').checked=S.rules.scoutStrike; $('sSilent').checked=S.rules.silent; }
+  else { $('sScout').checked=!!S.settings.scoutStrike; $('sSilent').checked=!!S.settings.silent; }
+  $('sub').textContent = 'Classic 10×10 · 40 pieces per side' + (((setup?S.settings.scoutStrike:S.rules.scoutStrike))?' · scout strike':'') + (((setup?S.settings.silent:S.rules.silent))?' · hidden victors':'');
+
+  // roster
+  const lost=[{},{}]; for(const o of [0,1]) for(const r of S.captured[o]) lost[o][r]=(lost[o][r]||0)+1;
+  $('roster').innerHTML=`<tr><th>Rank</th><th>You</th><th>Enemy</th></tr>`+ORDER.map(r=>{
+    const a=COUNT[r]-(lost[0][r]||0), e=COUNT[r]-(lost[1][r]||0);
+    return `<tr><td><span class="chip o0" style="min-width:22px;height:20px;font-size:12px">${lab(r)}</span> ${NAME[r]}</td><td class="${a?'':'zero'}">${a}</td><td class="${e?'':'zero'}">${e}</td></tr>`;}).join('');
+
+  // log
+  $('log').innerHTML = S.log.length ? S.log.slice().reverse().slice(0,300).map(l=>`<div class="${l.hit?'hit':''}"><span class="n">${l.n}</span><span>${l.s}</span></div>`).join('') : `<div style="color:var(--muted)">Moves appear here.</div>`;
+
+  // settings
+  $('sDiff').value=String(S.settings.diff); $('sC0').value=S.settings.c0; $('sC1').value=S.settings.c1; $('sFirst').value=String(S.settings.first);
+}
+
+/* ---------- input ---------- */
+$('board').addEventListener('click',e=>{
+  const el=e.target.closest('.cell'); if(!el) return;
+  const i=+el.dataset.i, p=S.board[i];
+  if(S.phase==='setup'){
+    if(rowOf(i)<6) return;
+    if(S.trayPick!=null){
+      const tc=trayCounts(); if(!tc[S.trayPick]) { S.trayPick=null; render(); return; }
+      S.board[i]=mk(HUMAN,S.trayPick);
+      if(trayCounts()[S.trayPick]===0){ const nxt=ORDER.find(r=>trayCounts()[r]>0); S.trayPick = nxt===undefined?null:nxt; }
+      S.selCell=null;
+    } else if(S.selCell!=null){
+      if(S.selCell!==i){ const t=S.board[i]; S.board[i]=S.board[S.selCell]; S.board[S.selCell]=t; }
+      S.selCell=null;
+    } else if(p) S.selCell=i;
+    render(); return;
+  }
+  if(S.phase!=='play'||S.turn!==HUMAN||S.busy) return;
+  if(S.sel!=null && legalTargets(S.sel).includes(i)){ play([S.sel,i]); return; }
+  if(p&&p.o===HUMAN&&legalTargets(i).length) S.sel = S.sel===i?null:i; else S.sel=null;
+  render();
+});
+$('tray').addEventListener('click',e=>{ const t=e.target.closest('.tbtn'); if(!t||t.disabled) return; const r=+t.dataset.r; S.trayPick = S.trayPick===r?null:r; S.selCell=null; render(); });
+$('bRandom').onclick=()=>{ applyLayout(HUMAN,randomLayout(HUMAN)); S.trayPick=null; S.selCell=null; render(); };
+$('bBalanced').onclick=()=>{ applyLayout(HUMAN,balancedLayout(HUMAN)); S.trayPick=null; S.selCell=null; render(); };
+$('slots').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b||b.disabled) return;
+  const k=+b.dataset.k, slots=loadSlots(), cells=setupCells(HUMAN);
+  if(b.dataset.act==='save'){
+    if(placedCount()<40){ S.slotMsg='Place all 40 pieces before saving.'; render(); return; }
+    slots[k]={ranks:cells.map(i=>S.board[i].r), at:new Date().toISOString()};
+    S.slotMsg = saveSlots(slots) ? `Saved to slot ${k+1}.` : 'This browser blocked saving. Setups cannot be stored here.';
+  } else {
+    const sv=slots[k]; if(!sv) return;
+    const m={}; cells.forEach((i,j)=>{ if(sv.ranks[j]!=null) m[i]=sv.ranks[j]; }); applyLayout(HUMAN,m);
+    S.trayPick=null; S.selCell=null; S.slotMsg=`Loaded slot ${k+1}.`;
+  }
+  render();
+});
+$('bClear').onclick=()=>{ applyLayout(HUMAN,{}); S.trayPick=10; S.selCell=null; render(); };
+$('bReturn').onclick=()=>{ if(S.selCell!=null){ S.board[S.selCell]=null; S.selCell=null; render(); } };
+$('bStart').onclick=startBattle;
+let confirmTimer=null;
+$('bNew').onclick=()=>{
+  const b=$('bNew');
+  if(S.phase==='play' && !b.classList.contains('warn')){ b.classList.add('warn'); b.textContent='Abandon this game?'; clearTimeout(confirmTimer); confirmTimer=setTimeout(()=>{b.classList.remove('warn'); b.textContent='New game';},3000); return; }
+  b.classList.remove('warn'); b.textContent='New game'; newGame();
+};
+$('sDiff').onchange=e=>{ S.settings.diff=+e.target.value; saveSettings(); render(); };
+$('sC0').oninput=e=>{ S.settings.c0=e.target.value; saveSettings(); applyColors(); };
+$('sC1').oninput=e=>{ S.settings.c1=e.target.value; saveSettings(); applyColors(); };
+$('sFirst').onchange=e=>{ S.settings.first=+e.target.value; saveSettings(); };
+$('sScout').onchange=e=>{ S.settings.scoutStrike=e.target.checked; saveSettings(); render(); };
+$('sSilent').onchange=e=>{ S.settings.silent=e.target.checked; saveSettings(); render(); };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ S.sel=null; S.selCell=null; S.trayPick=null; render(); } });
+
+/* ---------- boot ---------- */
+function start(data){
+  if(data && data.state){ S=data.state; S.busy=false; applyColors(); render(); if(S.phase==='play'&&S.turn===AI) schedule(400); return; }
+  S=freshState(); S.trayPick=10; applyColors(); render();
+}
+window.claude?.hot?.snapshot?.(()=>({state:S}));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+
+// test hook for headless checks
+window.__stratego={get S(){return S;}, scoreHard, scoreMedium, positional, fight, allLegal, doMove, chooseAI, balancedLayout, randomLayout, applyLayout, startBattle, play, checkEnd};
+})();
+</script>
+
+<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
+</body>
+</html>
