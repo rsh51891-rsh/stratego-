@@ -38,6 +38,7 @@ button,select,input{font:inherit;color:inherit}
 .top{max-width:1180px;margin-inline:auto;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:16px}
 .top h1{font-family:var(--f-display);font-weight:400;font-size:clamp(30px,5vw,46px);letter-spacing:.06em;margin:0;line-height:1;color:var(--brass)}
 .top .sub{font-family:var(--f-mono);font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.top .ver{margin-left:auto;opacity:.75;text-transform:none}
 
 .app{max-width:1180px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
 @media (max-width:920px){.app{grid-template-columns:minmax(0,1fr)}}
@@ -288,6 +289,8 @@ html{-webkit-text-size-adjust:100%}
 <header class="top">
   <h1>STRATEGO</h1>
   <span class="sub" id="sub">Classic 10×10 · 40 pieces per side</span>
+  <!-- version: keep in sync with CACHE in sw.js -->
+  <span class="sub ver" id="ver">v3</span>
 </header>
 
 <main class="app">
