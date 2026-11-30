@@ -394,6 +394,12 @@ function loadSettings(){ try{ const s=JSON.parse(localStorage.getItem('stratego.
 function loadSlots(){ try{ const a=JSON.parse(localStorage.getItem('stratego.setups')||'[]'); return [0,1,2].map(k=>a[k]||null); }catch(e){ return [null,null,null]; } }
 function saveSlots(a){ try{ localStorage.setItem('stratego.setups', JSON.stringify(a)); return true; }catch(e){ return false; } }
 function saveSettings(){ try{ localStorage.setItem('stratego.settings', JSON.stringify(S.settings)); }catch(e){} }
+// Game state is persisted so an iOS home-screen app that gets unloaded in the background resumes where it was.
+const GAME_KEY='stratego.game';
+function saveGame(){ if(!S) return; try{ localStorage.setItem(GAME_KEY, JSON.stringify({v:1, state:{...S, busy:false}})); }catch(e){} }
+function loadGame(){ try{ const d=JSON.parse(localStorage.getItem(GAME_KEY)||'null');
+  const st=d&&d.v===1&&d.state; if(!st||!Array.isArray(st.board)||st.board.length!==100||!['setup','play','over'].includes(st.phase)) return null;
+  st.settings={...DEFAULTS, ...st.settings}; return st; }catch(e){ return null; } }
 
 /* ---------- state ---------- */
 let S;
@@ -710,7 +716,8 @@ function logEvent(ev){
 
 /* ---------- render ---------- */
 function legalTargets(i){ return allLegal(S.board,HUMAN,S.hist,S.rules).filter(m=>m[0]===i).map(m=>m[1]); }
-function render(){
+function render(){ draw(); saveGame(); }
+function draw(){
   const b=S.board, setup=S.phase==='setup', over=S.phase==='over';
   const targets = (!setup && S.sel!=null) ? new Set(legalTargets(S.sel)) : new Set();
   let html='';
@@ -853,8 +860,12 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ S.sel=null; S.sel
 /* ---------- boot ---------- */
 function start(data){
   if(data && data.state){ S=data.state; S.busy=false; applyColors(); render(); if(S.phase==='play'&&S.turn===AI) schedule(400); return; }
+  const saved=loadGame();
+  if(saved){ start({state:saved}); return; }
   S=freshState(); S.trayPick=10; applyColors(); render();
 }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') saveGame(); });
+addEventListener('pagehide',saveGame);
 window.claude?.hot?.snapshot?.(()=>({state:S}));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 
