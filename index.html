@@ -136,6 +136,7 @@ button,select,input{font:inherit;color:inherit}
 details.rules summary{cursor:pointer;font-family:var(--f-mono);font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
 details.rules ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:15px;max-width:65ch}
 .hint{color:var(--muted);font-size:15px;margin:0}
+.learn p{margin:0 0 4px}
 @media (prefers-reduced-motion:no-preference){.piece{transition:transform .12s}.cell.click:hover .piece{transform:translateY(-1px)}}
 </style>
 <style>
@@ -290,7 +291,7 @@ html{-webkit-text-size-adjust:100%}
   <h1>STRATEGO</h1>
   <span class="sub" id="sub">Classic 10×10 · 40 pieces per side</span>
   <!-- version: keep in sync with CACHE in sw.js -->
-  <span class="sub ver" id="ver">v3</span>
+  <span class="sub ver" id="ver">v4</span>
 </header>
 
 <main class="app">
@@ -330,6 +331,8 @@ html{-webkit-text-size-adjust:100%}
       <div class="settings">
         <label for="sDiff">Difficulty</label>
         <select id="sDiff"><option value="0">Easy</option><option value="1">Medium</option><option value="2">Hard</option></select>
+        <label for="sAi">Computer player</label>
+        <select id="sAi"><option value="classic">Classic</option><option value="learning">Learning</option></select>
         <label for="sC0">Your army</label><input type="color" id="sC0" value="#b3261e">
         <label for="sC1">Enemy army</label><input type="color" id="sC1" value="#1f4e9c">
         <label for="sFirst">First move</label>
@@ -337,7 +340,8 @@ html{-webkit-text-size-adjust:100%}
         <label class="check"><input type="checkbox" id="sScout"><span>Scouts may move and attack in one turn<small>Classic rules: off</small></span></label>
         <label class="check"><input type="checkbox" id="sSilent"><span>Winning piece stays hidden<small>Only the defeated piece is revealed. Classic rules: off</small></span></label>
       </div>
-      <p class="hint" id="lockHint" style="margin-top:8px" hidden>Rule options and first move apply to the next game.</p>
+      <p class="hint" id="aiHint" style="margin-top:8px"></p>
+      <p class="hint" id="lockHint" style="margin-top:8px" hidden>Rule options, first move and computer player apply to the next game.</p>
     </div>
 
     <div class="card">
@@ -348,6 +352,17 @@ html{-webkit-text-size-adjust:100%}
     <div class="card">
       <h3>Move log</h3>
       <div class="log" id="log"></div>
+    </div>
+
+    <div class="card">
+      <h3>Game log &amp; learning</h3>
+      <div class="hint learn" id="learnInfo"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="bExport">Export log</button>
+        <button class="btn" id="bAnalyze">Analyze now</button>
+        <button class="btn" id="bClearLog">Clear</button>
+      </div>
+      <p class="hint" id="learnMsg" style="margin-top:6px;min-height:1.2em"></p>
     </div>
 
     <div class="card">
@@ -392,7 +407,7 @@ function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.rando
 function neighbors(i){ const r=rowOf(i), c=colOf(i), out=[]; for(const [dr,dc] of DIRS){const rr=r+dr, cc=c+dc; if(rr>=0&&rr<10&&cc>=0&&cc<10){const j=rr*10+cc; if(!LAKES.has(j)) out.push(j);}} return out; }
 
 /* ---------- settings ---------- */
-const DEFAULTS = {diff:1, c0:'#b3261e', c1:'#1f4e9c', first:0, scoutStrike:false, silent:false};
+const DEFAULTS = {diff:1, ai:'classic', c0:'#b3261e', c1:'#1f4e9c', first:0, scoutStrike:false, silent:false};
 function loadSettings(){ try{ const s=JSON.parse(localStorage.getItem('stratego.settings')||'{}'); return {...DEFAULTS, ...s}; }catch(e){ return {...DEFAULTS}; } }
 function loadSlots(){ try{ const a=JSON.parse(localStorage.getItem('stratego.setups')||'[]'); return [0,1,2].map(k=>a[k]||null); }catch(e){ return [null,null,null]; } }
 function saveSlots(a){ try{ localStorage.setItem('stratego.setups', JSON.stringify(a)); return true; }catch(e){ return false; } }
@@ -525,7 +540,8 @@ function distOf(p,pool,useAggr){
   const w={}; let t=0;
   for(const r of ORDER){ let x=pool[r]; if(!x||!consistent(p,r)) continue;
     if(!p.moved&&(r===11||r===0)) x*=(pool._bf||1);
-    if(useAggr&&p.aggr>=0&&r>p.aggr&&r!==11&&r!==0) x*=3;
+    if((useAggr||LEARN)&&p.aggr>=0&&r>p.aggr&&r!==11&&r!==0) x*=(LEARN?LEARN.am:3);
+    if(LEARN&&p.o===HUMAN) x*=learnLik(p,r);
     w[r]=x; t+=x; }
   if(!t){ for(const r of ORDER) if(pool[r]){ w[r]=pool[r]; t+=pool[r]; } }
   for(const r in w) w[r]/=t;
@@ -575,6 +591,8 @@ function positional(st,m,useAggr){
       if(e.rev){ if(e.r===11 ? p.r===3 : (e.r!==0 && fight(p.r,e.r)==='att' && p.r>=4)) targets.push(k); }
       else if(p.r>=9 && e.moved) targets.push(k); }
     if(targets.length){ const dB=Math.min(...targets.map(k=>manhattan(f,k))), dA=Math.min(...targets.map(k=>manhattan(t,k))); s+=(dB-dA)*(p.r===3?3:4); }
+    // Learning AI: low-value pieces drift toward the squares the model says most likely hold the flag
+    if(LEARN_TGT&&LEARN_TGT.length&&p.r>=2&&p.r<=4){ let gB=0,gA=0; for(const [k,pf] of LEARN_TGT){ gB=Math.max(gB,pf/(1+manhattan(f,k))); gA=Math.max(gA,pf/(1+manhattan(t,k))); } s+=(gA-gB)*(p.r===3?90:60); }
   } else if(!p.rev && p.r>=6) s -= 0.12*VAL[p.r];
   const h=st.hist[AI], last=h[h.length-1];
   if(last&&last.id===p.id&&last.from===t&&last.to===f) s-=5;
@@ -605,7 +623,9 @@ function determinize(b){
       const c=[]; for(let k=0;k<bg.length;k++) if(consistent(p,bg[k])) c.push(k);
       if(!c.length){ ok=false; break; }
       let idx=-1;
-      if(p.aggr>=0){ const strong=c.filter(k=>bg[k]>p.aggr&&bg[k]!==11); if(strong.length&&Math.random()<.75) idx=strong[Math.floor(Math.random()*strong.length)]; }
+      if(LEARN){ const lk={}, w=c.map(k=>{ const r=bg[k]; if(lk[r]===undefined) lk[r]=learnLik(p,r)*(p.aggr>=0&&r>p.aggr&&r!==11&&r!==0?LEARN.am:1); return lk[r]; });
+        let t=0; for(const x of w) t+=x; let u=Math.random()*t; for(let k=0;k<c.length;k++){ u-=w[k]; if(u<=0){ idx=c[k]; break; } } if(idx<0) idx=c[c.length-1]; }
+      else if(p.aggr>=0){ const strong=c.filter(k=>bg[k]>p.aggr&&bg[k]!==11); if(strong.length&&Math.random()<.75) idx=strong[Math.floor(Math.random()*strong.length)]; }
       if(idx<0) idx=c[Math.floor(Math.random()*c.length)];
       p.r=bg[idx]; bg.splice(idx,1);
     }
@@ -649,7 +669,8 @@ function scoreHard(st,moves){
 function chooseAI(st){
   const moves=allLegal(st.board,AI,st.hist,st.rules);
   if(!moves.length) return null;
-  const d=st.settings.diff;
+  const d=LEARN ? 2 : st.settings.diff; // Learning AI always searches at Hard depth
+  if(LEARN) learnPrep(st);
   let scores;
   if(d===2) scores=scoreHard(st,moves).map(s=>s+Math.random()*2);
   else if(d===1) scores=moves.map(m=>scoreMedium(st,m,false)+Math.random()*4);
@@ -657,6 +678,185 @@ function chooseAI(st){
   let bi=0; for(let k=1;k<scores.length;k++) if(scores[k]>scores[bi]) bi=k;
   return moves[bi];
 }
+
+/* ---------- game log + learning model ----------
+   Every battle is recorded (both setups and every move) in localStorage. Finished games from earlier days are
+   replayed through the rules engine once per day and folded into a model of the human player: rank-by-square
+   setup frequencies, how often each rank moves, how truthful "approaching a known piece" is, and which of the
+   computer's starting squares the human attacks. The Learning player uses that model to infer hidden ranks,
+   to hunt the likeliest flag squares and to place its own flag away from the human's usual attack lanes.
+   Classic play never reads it (LEARN stays null). Older days are decayed so recent habits count more. */
+const LOG_KEY='stratego.games', MODEL_KEY='stratego.model', LOG_MAX=400, DECAY=0.97;
+let LEARN=null, LEARN_F=0, LEARN_TGT=null;
+function dayKey(d){ d=d||new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function loadLog(){ try{ const a=JSON.parse(localStorage.getItem(LOG_KEY)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function saveLog(a){
+  for(;;){ try{ localStorage.setItem(LOG_KEY, JSON.stringify(a)); return true; }
+    catch(e){ if(!a.length) return false; const k=a.findIndex(g=>g.an); a.splice(k>=0?k:0,1); } } // storage full: drop oldest analyzed game
+}
+function emptyModel(){ const z=()=>Array(12).fill(0);
+  return {v:1, games:0, hmoves:0, setup:Array.from({length:40},z), mvP:z(), mvM:z(), mvN:z(), atkU:z(),
+    probe:Array(40).fill(0), flagHit:Array(40).fill(0), aggr:{n:0,s:0,b:0}, days:{}, last:null, at:null}; }
+function loadModel(){ try{ const m=JSON.parse(localStorage.getItem(MODEL_KEY)||'null'); if(m&&m.v===1) return m; }catch(e){} return emptyModel(); }
+function saveModel(m){ try{ localStorage.setItem(MODEL_KEY, JSON.stringify(m)); }catch(e){} }
+
+function startRecord(){
+  S.rec={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), at:new Date().toISOString(), day:dayKey(),
+    ai:S.aiMode, diff:S.settings.diff, first:S.turn, rules:{...S.rules},
+    hs:setupCells(HUMAN).map(i=>S.board[i].r), as:setupCells(AI).map(i=>S.board[i].r), mv:[]};
+}
+function finishRecord(res,why){
+  const g=S.rec; S.rec=null; if(!g||!g.mv.length) return;
+  g.end=new Date().toISOString(); g.res=res; g.why=why;
+  const a=loadLog(); a.push(g);
+  while(a.length>LOG_MAX){ const k=a.findIndex(x=>x.an); a.splice(k>=0?k:0,1); }
+  saveLog(a); drawLearn();
+}
+
+// Replays a logged game through doMove; visit(k, before, ev, st) sees each move.
+function replay(g,visit){
+  let id=1; const b=Array(100).fill(null);
+  const put=(o,cells,ranks)=>cells.forEach((i,k)=>{ b[i]={id:id++, o, r:ranks[k], rev:false, moved:false, scout:false, aggr:-1, wins:[], home:i}; });
+  put(HUMAN,setupCells(HUMAN),g.hs); put(AI,setupCells(AI),g.as);
+  const st={board:b, hist:[[],[]], captured:[[],[]], rules:g.rules||{scoutStrike:false,silent:false}};
+  g.mv.forEach((m,k)=>{ const p=b[m[0]]; if(!p) return; const q=b[m[1]];
+    const pre={p:{...p}, q:q?{...q}:null, obj:p}; const ev=doMove(st,m[0],m[1]); if(visit) visit(k,pre,ev,st); });
+  return st;
+}
+const MOVABLE=33;
+function strongerShare(a){ let n=0; for(let r=1;r<=10;r++) if(r>a) n+=COUNT[r]; return n/MOVABLE; }
+function analyzeGame(g,M){
+  if(!g.hs||!g.as||!g.mv||g.hs.length!==40) return false;
+  M.games++;
+  g.hs.forEach((r,k)=>{ M.setup[k][r]++; });
+  const moves=new Map(); let hm=0;
+  replay(g,(k,pre,ev)=>{
+    const p=pre.p; if(p.o!==HUMAN) return;
+    hm++; moves.set(p.home,(moves.get(p.home)||0)+1);
+    if(pre.q){ if(!pre.q.rev) M.atkU[p.r]++; M.probe[pre.q.home]++; if(pre.q.r===0) M.flagHit[pre.q.home]++; }
+    if(p.aggr<0 && pre.obj.aggr>=0){ M.aggr.n++; if(p.r>pre.obj.aggr) M.aggr.s++; M.aggr.b+=strongerShare(pre.obj.aggr); }
+  });
+  const hc=setupCells(HUMAN);
+  for(let k=0;k<40;k++){ const r=g.hs[k], n=moves.get(hc[k])||0; M.mvP[r]++; if(n){ M.mvM[r]++; M.mvN[r]+=n; } }
+  M.hmoves+=hm;
+  return true;
+}
+function decayModel(M){
+  const f=DECAY, sc=a=>{ for(let i=0;i<a.length;i++) a[i]*=f; };
+  M.games*=f; M.hmoves*=f; M.setup.forEach(sc); [M.mvP,M.mvM,M.mvN,M.atkU,M.probe,M.flagHit].forEach(sc);
+  M.aggr.n*=f; M.aggr.s*=f; M.aggr.b*=f;
+}
+// Folds every finished, not-yet-analyzed game into the model, one calendar day at a time.
+function runAnalysis(includeToday){
+  const a=loadLog(), today=dayKey();
+  const pend=a.filter(g=>!g.an && g.res && (includeToday || g.day<today));
+  if(!pend.length) return 0;
+  const M=loadModel(), byDay={};
+  for(const g of pend) (byDay[g.day]=byDay[g.day]||[]).push(g);
+  for(const d of Object.keys(byDay).sort()){
+    if(!M.days[d]) decayModel(M);
+    const s=M.days[d]||(M.days[d]={games:0,win:0,loss:0,draw:0,quit:0,moves:0,classic:[0,0],learning:[0,0]});
+    for(const g of byDay[d]){
+      g.an=1; if(!analyzeGame(g,M)) continue;
+      s.games++; s.moves+=g.mv.length; s[g.res]=(s[g.res]||0)+1;
+      const t=s[g.ai==='learning'?'learning':'classic']; if(g.res==='win') t[0]++; else if(g.res==='loss') t[1]++;
+    }
+    if(!M.last||d>M.last) M.last=d;
+  }
+  M.at=new Date().toISOString();
+  saveModel(M); saveLog(a);
+  if(S&&S.phase==='play'&&S.aiMode==='learning') armAI(M);
+  return pend.length;
+}
+function dailyAnalysis(){ const n=runAnalysis(false); if(n) drawLearn(); return n; }
+
+// Odds multiplier for "an unknown piece that steps next to a known piece is stronger than it". Classic uses 3.
+function aggrMult(M){ const {n,s,b}=M.aggr; if(n<6) return 3;
+  const v=((s+1)/(n-s+1))/((b+1)/(n-b+1)); return Math.min(8,Math.max(1,v)); }
+function armAI(M){ LEARN = M ? {...M, am:aggrMult(M), avgH: M.games>=1 ? M.hmoves/M.games : 150} : null; LEARN_TGT=null; }
+// Likelihood (up to a constant) that hidden human piece p has rank r, from the learned model.
+function learnLik(p,r){
+  const M=LEARN; let L=1;
+  if(p.home!=null && p.home>=60){ const c=M.setup[p.home-60]; let t=0; for(const x of c) t+=x;
+    const pr=COUNT[r]/40; L*=((c[r]||0)+4*pr)/(t+4)/pr; }
+  if(r!==0&&r!==11){ const pm=(M.mvM[r]+1)/(M.mvP[r]+2); L*= p.moved ? pm : Math.max(0.05, 1-pm*LEARN_F); }
+  return L;
+}
+function learnPrep(st){
+  LEARN_F=Math.min(1, (st.moveNo/2)/Math.max(20,LEARN.avgH));
+  const pool=poolFor(st.board,HUMAN); LEARN_TGT=[];
+  for(let k=0;k<100;k++){ const e=st.board[k]; if(!e||e.o!==HUMAN||e.rev||e.moved) continue;
+    const pf=distOf(e,pool,true)[0]||0; if(pf>0.08) LEARN_TGT.push([k,pf]); }
+}
+// Learning player's own setup: best of 40 preset layouts by how rarely the human reaches the flag's square.
+function learnedLayout(M){
+  const g=Math.max(1,M.games); let best=null, bs=-1e9;
+  for(let k=0;k<40;k++){
+    const m=balancedLayout(AI); let fc=-1; for(const c in m) if(m[c]===0) fc=+c;
+    let risk=M.probe[fc]+4*M.flagHit[fc]; for(const j of neighbors(fc)) if(j<40) risk+=0.5*M.probe[j];
+    const s=-risk/g+Math.random()*0.02;
+    if(s>bs){ bs=s; best=m; }
+  }
+  return best;
+}
+
+/* ---------- log export + learning panel ---------- */
+function setupRows(ranks,cells){ const rows={}; cells.forEach((i,k)=>{ const r=10-rowOf(i); (rows[r]=rows[r]||[]).push(lab(ranks[k])); });
+  return Object.keys(rows).sort((a,b)=>b-a).map(r=>`row ${String(r).padStart(2)}: ${rows[r].join(' ')}`); }
+function gameMoves(g){
+  const out=[];
+  replay(g,(k,pre,ev)=>{ const who=pre.p.o===HUMAN?'You  ':'Enemy';
+    let s=`${k+1}. ${who} ${sq(ev.from)}${ev.type==='attack'?'x':'-'}${sq(ev.to)}`;
+    if(ev.type==='attack') s+=`  ${lab(ev.att.r)} v ${lab(ev.def.r)}  ${ev.res==='att'?'attacker wins':ev.res==='def'?'defender wins':'both lost'}`;
+    out.push(s); });
+  return out;
+}
+function exportData(){
+  const a=loadLog();
+  return {app:'Stratego', version:$('ver').textContent, exported:new Date().toISOString(),
+    notes:'Squares A1-J10 with row 1 on your side. Ranks: 1 Field Marshal ... 9 Scout, S Spy, B Bomb, F Flag. "mv" is [from,to] cell indexes (0 = A10, 99 = J1) for replay.',
+    games:a.map(g=>({id:g.id, day:g.day, start:g.at, end:g.end, computer:g.ai, difficulty:g.ai==='learning'?'Hard (learning)':['Easy','Medium','Hard'][g.diff],
+      firstMove:g.first===HUMAN?'you':'computer', rules:g.rules, result:g.res, reason:g.why, analyzed:!!g.an, moveCount:g.mv.length,
+      yourSetup:setupRows(g.hs,setupCells(HUMAN)), computerSetup:setupRows(g.as,setupCells(AI)), moves:gameMoves(g), hs:g.hs, as:g.as, mv:g.mv})),
+    model:loadModel()};
+}
+async function exportLog(){
+  const name=`stratego-log-${dayKey()}.json`, txt=JSON.stringify(exportData(),null,1);
+  const file=new File([txt],name,{type:'application/json'});
+  const touch=matchMedia('(pointer:coarse)').matches;
+  if(touch&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title:name}); return 'Log shared.'; }catch(e){ if(e&&e.name==='AbortError') return ''; }
+  }
+  const url=URL.createObjectURL(file), el=document.createElement('a'); el.href=url; el.download=name;
+  document.body.appendChild(el); el.click(); el.remove(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+  return `Saved ${name}.`;
+}
+function drawLearn(){
+  const a=loadLog(), M=loadModel(), pend=a.filter(g=>g.res&&!g.an).length;
+  const rec={classic:[0,0],learning:[0,0]}; for(const g of a){ const t=rec[g.ai==='learning'?'learning':'classic']; if(g.res==='win') t[0]++; else if(g.res==='loss') t[1]++; }
+  const L=[];
+  L.push(`<p>${a.length} game${a.length===1?'':'s'} logged${pend?`, ${pend} waiting for analysis`:''}.</p>`);
+  L.push(`<p>Your record (wins–losses): vs Classic ${rec.classic[0]}–${rec.classic[1]}, vs Learning ${rec.learning[0]}–${rec.learning[1]}.</p>`);
+  if(M.games>=0.5){
+    const days=Object.keys(M.days).length;
+    L.push(`<p>Model: ${days} day${days===1?'':'s'} analyzed, last ${M.last}.</p>`);
+    const fl=M.setup.map((c,k)=>{ let t=0; for(const x of c) t+=x; return [k,t?c[0]/t:0]; }).sort((x,y)=>y[1]-x[1]).slice(0,3).filter(x=>x[1]>0);
+    if(fl.length) L.push(`<p>Your usual flag squares: ${fl.map(([k,v])=>`${sq(60+k)} ${Math.round(v*100)}%`).join(', ')}.</p>`);
+    if(M.aggr.n>=6) L.push(`<p>An unknown piece of yours that steps next to a known enemy piece is stronger than it ${Math.round(100*M.aggr.s/M.aggr.n)}% of the time (base rate ${Math.round(100*M.aggr.b/M.aggr.n)}%).</p>`);
+  } else L.push(`<p>No analysis yet. Games are analyzed the day after they are played, or tap Analyze now.</p>`);
+  $('learnInfo').innerHTML=L.join('');
+}
+$('bExport').onclick=async()=>{ $('learnMsg').textContent=''; try{ $('learnMsg').textContent=await exportLog(); }catch(e){ $('learnMsg').textContent='Export failed: '+e.message; } };
+$('bAnalyze').onclick=()=>{ const n=runAnalysis(true); drawLearn(); $('learnMsg').textContent = n ? `Analyzed ${n} game${n===1?'':'s'}.` : 'No new finished games to analyze.'; };
+let clearTimer=null;
+$('bClearLog').onclick=()=>{
+  const b=$('bClearLog');
+  if(!b.classList.contains('warn')){ b.classList.add('warn'); b.textContent='Erase log and model?'; clearTimeout(clearTimer); clearTimer=setTimeout(()=>{b.classList.remove('warn'); b.textContent='Clear';},3000); return; }
+  b.classList.remove('warn'); b.textContent='Clear';
+  try{ localStorage.removeItem(LOG_KEY); localStorage.removeItem(MODEL_KEY); }catch(e){}
+  if(S&&S.aiMode==='learning') armAI(emptyModel());
+  drawLearn(); $('learnMsg').textContent='Log and model erased.';
+};
 
 /* ---------- colors ---------- */
 function textOn(hex){ const n=parseInt(hex.slice(1),16), r=(n>>16)&255, g=(n>>8)&255, b=n&255;
@@ -667,13 +867,18 @@ function applyColors(){ const st=document.documentElement.style, s=S.settings;
 
 /* ---------- flow ---------- */
 function newGame(){
-  const keep=S?S.settings:null; S=freshState(keep); applyColors(); render();
+  if(S&&S.phase==='play') finishRecord('quit','abandoned');
+  const keep=S?S.settings:null; S=freshState(keep); LEARN=null; applyColors(); render();
 }
 function startBattle(){
   if(placedCount()<40) return;
-  applyLayout(AI, balancedLayout(AI));
+  S.aiMode=S.settings.ai==='learning'?'learning':'classic';
+  const M=S.aiMode==='learning'?loadModel():null;
+  applyLayout(AI, M&&M.games>=1 ? learnedLayout(M) : balancedLayout(AI));
+  for(let i=0;i<100;i++) if(S.board[i]) S.board[i].home=i;
   S.rules={scoutStrike:!!S.settings.scoutStrike, silent:!!S.settings.silent};
   S.phase='play'; S.turn=S.settings.first; S.selCell=null; S.trayPick=null;
+  startRecord(); armAI(M);
   render();
   if(S.turn===AI) schedule(500);
 }
@@ -685,10 +890,11 @@ function aiTurn(){
 }
 function play(m){
   const ev=doMove(S,m[0],m[1]); S.moveNo++;
+  if(S.rec) S.rec.mv.push([m[0],m[1]]);
   S.last={from:m[0],to:m[1]}; S.sel=null;
   logEvent(ev); if(ev.type==='attack') S.battle=ev;
   const end=checkEnd(S,ev);
-  if(end){ S.phase='over'; S.result=end; }
+  if(end){ S.phase='over'; S.result=end; finishRecord(end.winner===HUMAN?'win':end.winner===AI?'loss':'draw', end.why); }
   else S.turn=1-S.turn;
   render();
   if(S.phase==='play'&&S.turn===AI) schedule(ev.type==='attack'?900:420);
@@ -787,6 +993,9 @@ function draw(){
   }
   $('sFirst').disabled=!setup; $('sScout').disabled=!setup; $('sSilent').disabled=!setup;
   $('lockHint').hidden=setup;
+  const learnNow = setup ? S.settings.ai==='learning' : S.aiMode==='learning';
+  $('sDiff').disabled=learnNow;
+  $('aiHint').textContent = learnNow ? 'Learning player: Hard-level search plus a model of your play, rebuilt each day from your logged games.' : '';
   if(!setup){ $('sScout').checked=S.rules.scoutStrike; $('sSilent').checked=S.rules.silent; }
   else { $('sScout').checked=!!S.settings.scoutStrike; $('sSilent').checked=!!S.settings.silent; }
   $('sub').textContent = 'Classic 10×10 · 40 pieces per side' + (((setup?S.settings.scoutStrike:S.rules.scoutStrike))?' · scout strike':'') + (((setup?S.settings.silent:S.rules.silent))?' · hidden victors':'');
@@ -801,7 +1010,7 @@ function draw(){
   $('log').innerHTML = S.log.length ? S.log.slice().reverse().slice(0,300).map(l=>`<div class="${l.hit?'hit':''}"><span class="n">${l.n}</span><span>${l.s}</span></div>`).join('') : `<div style="color:var(--muted)">Moves appear here.</div>`;
 
   // settings
-  $('sDiff').value=String(S.settings.diff); $('sC0').value=S.settings.c0; $('sC1').value=S.settings.c1; $('sFirst').value=String(S.settings.first);
+  $('sDiff').value=String(S.settings.diff); $('sC0').value=S.settings.c0; $('sC1').value=S.settings.c1; $('sFirst').value=String(S.settings.first); $('sAi').value=S.settings.ai;
 }
 
 /* ---------- input ---------- */
@@ -852,6 +1061,7 @@ $('bNew').onclick=()=>{
   if(S.phase==='play' && !b.classList.contains('warn')){ b.classList.add('warn'); b.textContent='Abandon this game?'; clearTimeout(confirmTimer); confirmTimer=setTimeout(()=>{b.classList.remove('warn'); b.textContent='New game';},3000); return; }
   b.classList.remove('warn'); b.textContent='New game'; newGame();
 };
+$('sAi').onchange=e=>{ S.settings.ai=e.target.value; saveSettings(); render(); };
 $('sDiff').onchange=e=>{ S.settings.diff=+e.target.value; saveSettings(); render(); };
 $('sC0').oninput=e=>{ S.settings.c0=e.target.value; saveSettings(); applyColors(); };
 $('sC1').oninput=e=>{ S.settings.c1=e.target.value; saveSettings(); applyColors(); };
@@ -862,18 +1072,19 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ S.sel=null; S.sel
 
 /* ---------- boot ---------- */
 function start(data){
-  if(data && data.state){ S=data.state; S.busy=false; applyColors(); render(); if(S.phase==='play'&&S.turn===AI) schedule(400); return; }
+  if(data && data.state){ S=data.state; S.busy=false; armAI(S.phase==='play'&&S.aiMode==='learning'?loadModel():null); applyColors(); render(); if(S.phase==='play'&&S.turn===AI) schedule(400); return; }
   const saved=loadGame();
   if(saved){ start({state:saved}); return; }
   S=freshState(); S.trayPick=10; applyColors(); render();
 }
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') saveGame(); });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') saveGame(); else dailyAnalysis(); });
 addEventListener('pagehide',saveGame);
 window.claude?.hot?.snapshot?.(()=>({state:S}));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+dailyAnalysis(); drawLearn();
 
 // test hook for headless checks
-window.__stratego={get S(){return S;}, scoreHard, scoreMedium, positional, fight, allLegal, doMove, chooseAI, balancedLayout, randomLayout, applyLayout, startBattle, play, checkEnd};
+window.__stratego={get S(){return S;}, get LEARN(){return LEARN;}, loadLog, loadModel, runAnalysis, analyzeGame, emptyModel, learnedLayout, armAI, exportData, newGame, scoreHard, scoreMedium, positional, fight, allLegal, doMove, chooseAI, balancedLayout, randomLayout, applyLayout, startBattle, play, checkEnd};
 })();
 </script>
 
